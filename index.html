@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1463 W Greendell Dr — Property Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--ink:#1d1f1c;--mute:#5d625a;--line:#d9dbd4;--panel:#fbfbf8;--accent:#c8371e;--water:#1f6fb2}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+#app{display:grid;grid-template-columns:340px 1fr;height:100%}
+#side{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:16px 16px 40px}
+#map{height:100%}
+h1{font-size:20px;line-height:1.15;margin:0 0 2px}
+.sub{color:var(--mute);font-size:13px;margin:0 0 14px}
+h2{font-size:13px;margin:18px 0 6px;color:var(--mute);font-weight:600}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.facts b{font-weight:600}
+.warn{background:#fff1ec;border-left:3px solid var(--accent);padding:8px 10px;font-size:13px;margin-top:10px}
+label.row{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
+label.row input{width:16px;height:16px}
+.sw{width:14px;height:14px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.2)}
+select,input[type=range]{width:100%;font-size:14px}
+select{padding:7px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.years{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.years button{font:12px system-ui;padding:5px 7px;border:1px solid var(--line);background:#fff;border-radius:5px;cursor:pointer}
+.years button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.note{font-size:12px;color:var(--mute);margin-top:6px}
+#swipeBar{position:absolute;top:0;bottom:0;width:4px;background:#fff;box-shadow:0 0 4px rgba(0,0,0,.6);z-index:650;pointer-events:none;display:none}
+#swipeLbl{position:absolute;top:10px;z-index:651;background:rgba(0,0,0,.7);color:#fff;font-size:12px;padding:3px 8px;border-radius:4px;display:none;pointer-events:none}
+.leaflet-popup-content{font-size:13px;min-width:220px}
+.leaflet-popup-content table{border-collapse:collapse}
+.leaflet-popup-content td{padding:1px 6px 1px 0;vertical-align:top}
+a{color:var(--water)}
+@media(max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:45vh 1fr}#side{order:2;border-right:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="side">
+  <h1>1463 W Greendell Dr</h1>
+  <p class="sub">Decatur, IL 62526 · Wetzel property · two tax parcels, ~13 acres</p>
+
+  <div class="facts">
+    <b>Home lot</b><span>07-07-33-451-004 · Lot 63 Greendell Add. · 0.52 ac (GIS)</span>
+    <b>Back tract</b><span>07-07-33-451-009 · 12.51 ac (assessor), vacant</span>
+    <b>Zoning</b><span>R-1 Single Family (City of Decatur)</span>
+    <b>FIRM panel</b><span>17115C0188E, eff. 6/7/2017</span>
+    <b>Stream</b><span>Stevens Creek</span>
+    <b>Ground elev.</b><span>~611 to 637 ft (NAVD88, 2021 LiDAR)</span>
+    <b>100-yr flood</b><span>~627 ft across the property (FEMA)</span>
+  </div>
+  <div class="warn">About 12.7 of the back tract's acres are in the FEMA <b>regulatory floodway</b>. The home lot's rear edge is in Zone AE; the house itself sits in Zone X. Click anywhere on the map for zone, elevation and soil at that spot.</div>
+
+  <h2>Base map</h2>
+  <select id="base">
+    <option value="esri">Esri satellite (current)</option>
+    <option value="usgstopo">USGS topo</option>
+    <option value="usgsimg">USGS imagery + topo</option>
+    <option value="hill">LiDAR hillshade 2021 (ISGS)</option>
+    <option value="osm">OpenStreetMap streets</option>
+  </select>
+
+  <h2>Historical aerials</h2>
+  <select id="hist"></select>
+  <div class="years" id="years"></div>
+  <label class="row" style="margin-top:8px"><span style="width:62px">Opacity</span><input type="range" id="op" min="0" max="100" value="100"></label>
+  <label class="row"><input type="checkbox" id="swipe"> Swipe against base map</label>
+  <label class="row" id="swipeRow" style="display:none"><span style="width:62px">Divider</span><input type="range" id="swipePos" min="2" max="98" value="50"></label>
+  <p class="note">1941 imagery is the City of Decatur's scan. 1998–2025 come from the Illinois State Geological Survey; the 2014–2026 Esri "Wayback" releases may repeat the same photo when no new flight was added.</p>
+
+  <h2>Overlays</h2>
+  <div id="ovl"></div>
+  <p class="note">Overlays load live from FEMA, USFWS, USDA, ISGS and the City of Decatur servers; some only draw when zoomed in.</p>
+
+  <h2>Sources</h2>
+  <p class="note">
+   <a href="https://www.propertytax.maconcounty.illinois.gov/Import/PRC/07-07-33-451-004.pdf">Home lot record card</a> ·
+   <a href="https://www.propertytax.maconcounty.illinois.gov/Import/PRC/07-07-33-451-009.pdf">Back tract record card</a> ·
+   <a href="https://msc.fema.gov/portal/search?AddressQuery=1463%20W%20Greendell%20Dr%20Decatur%20IL">FEMA Map Service Center</a> ·
+   <a href="https://decaturil.gov/299/Maps">Decatur maps (1941 tour)</a> ·
+   <a href="https://maconcounty.maps.arcgis.com/">Macon County GIS</a> ·
+   <a href="https://websoilsurvey.nrcs.usda.gov/app/">Web Soil Survey</a> ·
+   <a href="https://livingatlas.arcgis.com/wayback/">Esri Wayback</a> ·
+   <a href="https://clearinghouse.isgs.illinois.edu/">ISGS Clearinghouse</a></p>
+</div>
+<div id="map"><div id="swipeBar"></div><div id="swipeLbl"></div></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script>
+{
+const PARCELS = {"type":"FeatureCollection","features":[{"type":"Feature","properties":{"pin":"07-07-33-451-004"},"geometry":{"type":"Polygon","coordinates":[[[-88.981596,39.879783],[-88.981601,39.880404],[-88.981958,39.880399],[-88.981952,39.879776],[-88.981596,39.879783]]]}},{"type":"Feature","properties":{"pin":"07-07-33-451-009"},"geometry":{"type":"MultiPolygon","coordinates":[[[[-88.980365,39.878372],[-88.980193,39.878316],[-88.980132,39.878284],[-88.980105,39.878277],[-88.980085,39.878276],[-88.980009,39.878296],[-88.979937,39.878339],[-88.979897,39.878381],[-88.979872,39.878425],[-88.979868,39.878458],[-88.979877,39.87848],[-88.979941,39.878547],[-88.979966,39.878588],[-88.97996,39.878615],[-88.979882,39.87868],[-88.979823,39.878707],[-88.979708,39.878788],[-88.979645,39.878819],[-88.979587,39.878838],[-88.979551,39.878841],[-88.979473,39.878833],[-88.979398,39.878786],[-88.979352,39.878771],[-88.97933,39.878772],[-88.979288,39.87879],[-88.979256,39.878811],[-88.979237,39.878838],[-88.979233,39.878872],[-88.979238,39.878893],[-88.979308,39.878967],[-88.979313,39.879007],[-88.979277,39.879082],[-88.979217,39.879148],[-88.979213,39.879172],[-88.979223,39.879188],[-88.979256,39.879214],[-88.979341,39.879265],[-88.979584,39.87936],[-88.979614,39.87938],[-88.979646,39.879414],[-88.979675,39.879485],[-88.979681,39.87952],[-88.979677,39.879578],[-88.979652,39.879674],[-88.979653,39.879712],[-88.979661,39.879751],[-88.979693,39.879822],[-88.983234,39.87975],[-88.983232,39.879539],[-88.982728,39.8792],[-88.981661,39.879147],[-88.981677,39.878923],[-88.981601,39.878926],[-88.981481,39.878913],[-88.981373,39.878876],[-88.981301,39.878834],[-88.981206,39.878916],[-88.980365,39.878372]]],[[[-88.981606,39.878833],[-88.981682,39.878843],[-88.981689,39.878738],[-88.982057,39.878749],[-88.981677,39.878504],[-88.981338,39.878801],[-88.98147,39.878832],[-88.981606,39.878833]]],[[[-88.980222,39.878255],[-88.979281,39.877482],[-88.978535,39.877407],[-88.978528,39.879846],[-88.97957,39.879824],[-88.979555,39.87977],[-88.97955,39.879702],[-88.979577,39.879558],[-88.979578,39.8795],[-88.979569,39.879462],[-88.979515,39.879416],[-88.97942,39.879377],[-88.979254,39.879332],[-88.979198,39.879308],[-88.979166,39.879277],[-88.979132,39.879196],[-88.979132,39.879168],[-88.979143,39.879124],[-88.979192,39.879076],[-88.979201,39.879061],[-88.979204,39.879036],[-88.979196,39.879005],[-88.979142,39.878913],[-88.979137,39.878861],[-88.979175,39.878792],[-88.97921,39.878758],[-88.979244,39.878736],[-88.979311,39.878711],[-88.979338,39.878704],[-88.979447,39.878697],[-88.979583,39.878712],[-88.979631,39.878709],[-88.979699,39.878686],[-88.979824,39.878628],[-88.979843,39.878602],[-88.97984,39.878574],[-88.979773,39.878513],[-88.979759,39.878486],[-88.979756,39.878445],[-88.979774,39.87839],[-88.97981,39.878326],[-88.979841,39.878291],[-88.979892,39.878257],[-88.97995,39.878236],[-88.980057,39.878224],[-88.980153,39.878232],[-88.980222,39.878255]]]]}}]};
+const ISGS = 'https://data.isgs.illinois.edu/arcgis/rest/services/';
+const NFHL = 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
+
+const map = L.map('map', {zoomControl:true, maxZoom:21}).setView([39.8789, -88.9809], 17);
+map.createPane('hist'); map.getPane('hist').style.zIndex = 300;
+map.createPane('ovl');  map.getPane('ovl').style.zIndex = 420;
+L.control.scale({imperial:true, metric:false}).addTo(map);
+
+// ---------- base maps
+const bases = {
+  esri: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:19, attribution:'Esri, Maxar, Earthstar Geographics'}),
+  usgstopo: L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:16, attribution:'USGS The National Map'}),
+  usgsimg: L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:16, attribution:'USGS The National Map'}),
+  hill: L.esri.imageMapLayer({url: ISGS+'Elevation/IL_Macon_DTM_2021/ImageServer', renderingRule:{rasterFunction:'Hillshade'}, attribution:'ISGS Macon Co. LiDAR 2021'}),
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:21, maxNativeZoom:19, attribution:'© OpenStreetMap contributors'})
+};
+let base = bases.esri.addTo(map);
+let tileFails = 0, tileOk = false;
+bases.esri.on('tileload', () => { tileOk = true; });
+bases.esri.on('tileerror', () => { if (++tileFails === 4 && !tileOk) {
+  const n = document.createElement('div');
+  n.style.cssText = 'position:absolute;z-index:700;left:50%;top:40%;transform:translate(-50%,-50%);max-width:340px;background:#fff;border:2px solid #c8371e;border-radius:8px;padding:14px 16px;font:15px/1.45 system-ui;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+  n.innerHTML = '<b>Map imagery is blocked here.</b><br>This viewer won\'t load outside map tiles. Download the file and open it in Chrome (double-click it in your Downloads folder) to see the aerials, flood zones and other layers.';
+  document.getElementById('map').appendChild(n);
+}});
+document.getElementById('base').onchange = e => { map.removeLayer(base); base = bases[e.target.value].addTo(map); base.bringToBack && base.bringToBack(); };
+
+// ---------- historical aerials
+const isgsImg = (svc, label) => ({label, make: () => L.esri.imageMapLayer({url: ISGS+'Imagery/'+svc+'/ImageServer', pane:'hist', attribution:'ISGS'})});
+const wb = (id, label) => ({label, make: () => L.tileLayer('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/'+id+'/{z}/{y}/{x}', {pane:'hist', maxZoom:21, maxNativeZoom:19, attribution:'Esri World Imagery Wayback'})});
+const HIST = [
+  {year:'1941', label:'1941 · City of Decatur aerial (B&W)', make: () => L.esri.dynamicMapLayer({url:'https://maps.decaturil.gov/arcgis/rest/services/Public/aerial1941/MapServer', layers:[0], pane:'hist', attribution:'City of Decatur'})},
+  {year:'1998', ...isgsImg('IL_NAPP_1998','1998 · NAPP (B&W, ISGS)')},
+  {year:'2004', ...isgsImg('IL_NAIP_2004','2004 · NAIP (ISGS)')},
+  {year:'2005', ...isgsImg('IL_NAIP_2005','2005 · NAIP (ISGS)')},
+  {year:'2005b',...isgsImg('IL_NAPP_2005','2005 · NAPP (ISGS)')},
+  {year:'2006', ...isgsImg('IL_NAIP_2006','2006 · NAIP (ISGS)')},
+  {year:'2007', ...isgsImg('IL_NAIP_2007','2007 · NAIP (ISGS)')},
+  {year:'2010', ...isgsImg('IL_NAIP_2010','2010 · NAIP (ISGS)')},
+  {year:'2011', ...isgsImg('IL_NAIP_2011','2011 · NAIP (ISGS)')},
+  {year:'2011b',...isgsImg('IDOT_2011','2011 · IDOT ortho (ISGS)')},
+  {year:'2012', ...isgsImg('IL_NAIP_2012','2012 · NAIP (ISGS)')},
+  {year:'2014', ...isgsImg('IL_NAIP_2014','2014 · NAIP (ISGS)')},
+  {year:'2014b',...isgsImg('IDOT_2014','2014 · IDOT ortho (ISGS)')},
+  {year:'2015', ...isgsImg('IL_NAIP_2015','2015 · NAIP (ISGS)')},
+  {year:'2017', ...isgsImg('IL_NAIP_2017','2017 · NAIP (ISGS)')},
+  {year:'2019', ...isgsImg('IL_NAIP_2019','2019 · NAIP (ISGS)')},
+  {year:'2025', ...isgsImg('IL_Blk3_East_2025','2025 · Statewide ortho (ISGS)')},
+  {year:'NAIP', label:'Latest NAIP · USGS', make: () => L.esri.imageMapLayer({url:'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer', pane:'hist', attribution:'USDA NAIP via USGS'})},
+  ...[[2014,5844],[2015,28163],[2016,18966],[2017,25521],[2018,23448],[2019,4756],[2020,29260],[2021,26120],[2022,45134],[2023,56102],[2024,16453],[2025,13192],[2026,3692]]
+     .map(([y,id]) => ({year:'W'+y, ...wb(id, y+' · Esri Wayback (Dec release)')}))
+];
+const histSel = document.getElementById('hist'), yearsEl = document.getElementById('years');
+histSel.innerHTML = '<option value="">None — base map only</option>' + HIST.map((h,i)=>`<option value="${i}">${h.label}</option>`).join('');
+yearsEl.innerHTML = HIST.map((h,i)=>`<button data-i="${i}" title="${h.label}">${h.year.replace('b','*').replace('W','W·')}</button>`).join('');
+let hist = null;
+function setHist(i){
+  if (hist) { map.removeLayer(hist); hist = null; }
+  histSel.value = i === '' ? '' : String(i);
+  [...yearsEl.children].forEach(b => b.classList.toggle('on', b.dataset.i === String(i)));
+  if (i !== '') { hist = HIST[i].make(); hist.addTo(map); setOpacity(); }
+  updSwipe();
+}
+function setOpacity(){ const v = document.getElementById('op').value/100; map.getPane('hist').style.opacity = v; }
+histSel.onchange = e => setHist(e.target.value);
+yearsEl.onclick = e => { const b = e.target.closest('button'); if (b) setHist(+b.dataset.i); };
+document.getElementById('op').oninput = setOpacity;
+
+// ---------- swipe
+const swipeChk = document.getElementById('swipe'), swipePos = document.getElementById('swipePos');
+const bar = document.getElementById('swipeBar'), lbl = document.getElementById('swipeLbl');
+function updSwipe(){
+  const on = swipeChk.checked && hist;
+  document.getElementById('swipeRow').style.display = swipeChk.checked ? 'flex' : 'none';
+  const pane = map.getPane('hist');
+  if (!on) { pane.style.clip = ''; bar.style.display = lbl.style.display = 'none'; return; }
+  const size = map.getSize(), px = size.x * swipePos.value/100;
+  const nw = map.containerPointToLayerPoint([0,0]), se = map.containerPointToLayerPoint(size);
+  pane.style.clip = `rect(${nw.y}px, ${nw.x+px}px, ${se.y}px, ${nw.x}px)`;
+  bar.style.display = lbl.style.display = 'block'; bar.style.left = (px-2)+'px';
+  lbl.textContent = '◀ ' + HIST[histSel.value].label.split(' · ')[0] + '   |   now ▶'; lbl.style.left = Math.max(4, px-60)+'px';
+}
+swipeChk.onchange = updSwipe; swipePos.oninput = updSwipe; map.on('move zoom resize', updSwipe);
+
+// ---------- overlays
+const OV = [
+  {id:'parcels', label:'Your parcels', color:'#ffd400', on:true, make: () => L.geoJSON(PARCELS, {pane:'ovl', style: f => ({color:'#ffd400', weight:3, fillOpacity:0.05, dashArray: f.properties.pin.endsWith('004') ? null : '6 4'})})
+     .bindTooltip(l => l.feature.properties.pin.endsWith('004') ? 'Home lot · 07-07-33-451-004' : 'Back tract · 07-07-33-451-009 · 12.51 ac', {sticky:true})},
+  {id:'nbr', label:'Neighboring parcel lines', color:'#ffffff', on:true, make: () => L.esri.dynamicMapLayer({url:'https://maps.decaturil.gov/arcgis/rest/services/Public/parcels/MapServer', pane:'ovl', opacity:0.8})},
+  {id:'flood', label:'FEMA flood zones (NFHL)', color:'#3a8fd6', on:true, make: () => L.esri.dynamicMapLayer({url:NFHL, layers:[28,27,14,16], pane:'ovl', opacity:0.55})},
+  {id:'wet', label:'Wetlands (USFWS NWI)', color:'#2e9b6a', on:false, make: () => L.esri.dynamicMapLayer({url:'https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer', layers:[0], f:'image', pane:'ovl', opacity:0.6})},
+  {id:'soil', label:'Soil map units (USDA SSURGO)', color:'#a0522d', on:false, make: () => L.tileLayer.wms('https://SDMDataAccess.sc.egov.usda.gov/Spatial/SDM.wms', {layers:'mapunitpoly', format:'image/png', transparent:true, pane:'ovl', maxZoom:21})},
+  {id:'cont', label:'City LiDAR contours', color:'#e0782b', on:false, make: () => L.esri.dynamicMapLayer({url:'https://maps.decaturil.gov/arcgis/rest/services/City_Contours/MapServer', pane:'ovl'})},
+  {id:'hs', label:'LiDAR hillshade overlay (2021)', color:'#888', on:false, make: () => L.esri.imageMapLayer({url: ISGS+'Elevation/IL_Macon_DTM_2021/ImageServer', renderingRule:{rasterFunction:'Hillshade'}, pane:'ovl', opacity:0.45})},
+  {id:'zone', label:'City zoning', color:'#c069c0', on:false, make: () => L.esri.dynamicMapLayer({url:'https://maps.decaturil.gov/arcgis/rest/services/Public/zoning/MapServer', pane:'ovl', opacity:0.45})},
+  {id:'mine', label:'Historic coal mine maps & old river channel', color:'#444', on:false, make: () => L.esri.dynamicMapLayer({url:'https://maps.decaturil.gov/arcgis/rest/services/Public/aerial1941/MapServer', layers:[1,3], pane:'ovl', opacity:0.6})}
+];
+const ovEl = document.getElementById('ovl'), live = {};
+ovEl.innerHTML = OV.map(o => `<label class="row"><input type="checkbox" data-id="${o.id}" ${o.on?'checked':''}><span class="sw" style="background:${o.color}"></span>${o.label}</label>`).join('');
+function toggle(id, on){ const o = OV.find(x=>x.id===id); if (on) { live[id] = live[id] || o.make(); live[id].addTo(map); } else if (live[id]) map.removeLayer(live[id]); if (live.parcels && map.hasLayer(live.parcels)) live.parcels.bringToFront(); }
+ovEl.onchange = e => toggle(e.target.dataset.id, e.target.checked);
+OV.filter(o=>o.on).forEach(o => toggle(o.id, true));
+map.fitBounds(L.geoJSON(PARCELS).getBounds(), {padding:[30,30]});
+
+// ---------- click: what's here?
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+map.on('click', async e => {
+  const {lat, lng} = e.latlng;
+  const pop = L.popup().setLatLng(e.latlng).setContent('Looking up…').openOn(map);
+  const pt = encodeURIComponent(JSON.stringify({x:lng, y:lat, spatialReference:{wkid:4326}}));
+  const j = u => fetch(u).then(r=>r.json()).catch(()=>null);
+  const [fz, el, xs] = await Promise.all([
+    j(`${NFHL}/28/query?geometry=${lng},${lat}&geometryType=esriGeometryPoint&inSR=4326&outFields=FLD_ZONE,ZONE_SUBTY&returnGeometry=false&f=json`),
+    j(`${ISGS}Elevation/IL_Macon_DTM_2021/ImageServer/identify?geometry=${pt}&geometryType=esriGeometryPoint&returnGeometry=false&returnCatalogItems=false&f=json`),
+    j(`${NFHL}/14/query?geometry=${lng-0.004},${lat-0.004},${lng+0.004},${lat+0.004}&geometryType=esriGeometryEnvelope&inSR=4326&outFields=WSEL_REG&returnGeometry=true&outSR=4326&f=json`)
+  ]);
+  let zone = 'Outside mapped zones';
+  const a = fz && fz.features && fz.features[0] && fz.features[0].attributes;
+  if (a) zone = a.FLD_ZONE + (a.ZONE_SUBTY ? ' — ' + a.ZONE_SUBTY.toLowerCase() : '');
+  const ground = el && el.value && el.value !== 'NoData' ? (+el.value).toFixed(1) : null;
+  let wsel = null, best = 1e9;
+  (xs && xs.features || []).forEach(f => f.geometry.paths[0].forEach(p => { const d = (p[0]-lng)**2 + (p[1]-lat)**2; if (d < best) { best = d; wsel = f.attributes.WSEL_REG; } }));
+  const diff = ground && wsel ? (ground - wsel).toFixed(1) : null;
+  pop.setContent(`<table>
+    <tr><td><b>Flood zone</b></td><td>${esc(zone)}</td></tr>
+    <tr><td><b>Ground</b></td><td>${ground ? esc(ground)+' ft' : '—'} <span style="color:#777">(LiDAR, NAVD88)</span></td></tr>
+    <tr><td><b>Nearest 1% flood elev.</b></td><td>${wsel ? esc(wsel)+' ft' : '—'}</td></tr>
+    ${diff ? `<tr><td><b>Ground vs. flood</b></td><td>${diff > 0 ? '+' : ''}${esc(diff)} ft</td></tr>` : ''}
+    <tr><td colspan="2" style="color:#777;padding-top:4px">${lat.toFixed(5)}, ${lng.toFixed(5)}</td></tr></table>`);
+});
+}
+</script>
+</body>
+</html>
